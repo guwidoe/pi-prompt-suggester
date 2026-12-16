@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+## 0.3.11 - 2026-12-17
+
+### Fixed
+- Restored inline ghost suggestions on Pi 1.10 while keeping support for older cursor styles (#9).
+
 ## 0.3.10 - 2026-06-02
 
 ### Changed

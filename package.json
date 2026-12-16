@@ -1,6 +1,6 @@
 {
   "name": "@guwidoe/pi-prompt-suggester",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "type": "module",
   "description": "Intent-aware next-prompt suggestion extension for pi",
   "license": "MIT",
@@ -13,6 +13,13 @@
     "url": "https://github.com/guwidoe/pi-prompt-suggester/issues"
   },
   "main": "dist/index.js",
+  "files": [
+    "dist/",
+    "config/prompt-suggester.config.json",
+    "assets/",
+    "docs/",
+    "CHANGELOG.md"
+  ],
   "keywords": [
     "pi-package",
     "pi-coding-agent",
