@@ -6,9 +6,19 @@ import type { EditorHistoryState } from "./runtime-ref.js";
 
 const GHOST_COLOR = "\x1b[38;5;244m";
 const RESET = "\x1b[0m";
-// Cursor rendering varies across themes/terminal modes (e.g. 7m, 5;7m, etc.).
-// Match any ANSI-styled single-space cursor block instead of one exact sequence.
-const END_CURSOR = /(?:\x1b\[[0-9;]*m \x1b\[[0-9;]*m|█|▌|▋|▉|▓)/;
+// Pi >= 1.10 wraps the editor's fake cursor in APC markers (ESC _pi:fc BEL ... ESC _pi:/fc BEL)
+// that the TUI resolves to reverse video only after components render.
+const PI_FAKE_CURSOR = /\x1b_pi:fc\x07[^\x1b]*\x1b_pi:\/fc\x07/;
+// Older Pi releases render the cursor as ANSI styling directly. Cursor rendering varies across
+// themes/terminal modes (e.g. 7m, 5;7m, etc.), so match any ANSI-styled single-space cursor block.
+const LEGACY_END_CURSOR = /(?:\x1b\[[0-9;]*m \x1b\[[0-9;]*m|█|▌|▋|▉|▓)/;
+
+/** Locate the rendered end-of-text cursor in an editor line, across Pi cursor formats. */
+export function findEndCursor(line: string): { index: number; end: number } | undefined {
+	const match = PI_FAKE_CURSOR.exec(line) ?? LEGACY_END_CURSOR.exec(line);
+	if (!match) return undefined;
+	return { index: match.index, end: match.index + match[0].length };
+}
 
 interface GhostState {
 	text: string;
@@ -95,10 +105,10 @@ export class GhostSuggestionEditor extends CustomEditor {
 		const contentLineIndex = 1;
 		const firstContentLine = lines[contentLineIndex];
 		if (!firstContentLine) return lines;
-		const match = END_CURSOR.exec(firstContentLine);
-		if (!match) return lines;
+		const cursor = findEndCursor(firstContentLine);
+		if (!cursor) return lines;
 
-		const cursorCol = visibleWidth(firstContentLine.slice(0, match.index));
+		const cursorCol = visibleWidth(firstContentLine.slice(0, cursor.index));
 		const lineStartCol = Math.max(0, cursorCol - visibleWidth(ghost.text));
 		const firstSuffixLine = ghost.suffixLines[0] ?? "";
 		const firstLineAvailable = Math.max(1, width - (cursorCol + 1));
@@ -106,7 +116,7 @@ export class GhostSuggestionEditor extends CustomEditor {
 		const firstLineGhost = firstSuffixWrapped[0] ?? "";
 
 		lines[contentLineIndex] = truncateToWidth(
-			firstContentLine.replace(END_CURSOR, (cursor) => `${cursor}${GHOST_COLOR}${firstLineGhost}${RESET}`),
+			`${firstContentLine.slice(0, cursor.end)}${GHOST_COLOR}${firstLineGhost}${RESET}${firstContentLine.slice(cursor.end)}`,
 			width,
 			"",
 		);
