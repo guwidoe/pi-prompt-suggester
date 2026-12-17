@@ -93,6 +93,8 @@ Most users do not need these, but they are available:
 
 The most useful settings are the custom instruction, custom suggester/seeder models, custom suggester/seeder thinking levels, and the maximum suggested-prompt length.
 
+If Pi can no longer find your configured suggestion model, the extension warns once and skips suggestions rather than switching models. Run `/suggester model suggester` to pick a replacement for this project, or `/suggester model clear suggester` to use the current session model.
+
 You can also configure which key accepts ghost suggestions. Supported values are:
 - `"space"`
 - `"right"`

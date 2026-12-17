@@ -1,6 +1,7 @@
 import type { Model } from "@earendil-works/pi-ai";
 import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ThinkingLevel } from "../../../config/types.js";
+import { findConfiguredModel } from "../../model/model-ref.js";
 
 export type ModelRole = "seeder" | "suggester";
 export type ConfigScope = "project" | "user";
@@ -26,27 +27,8 @@ export function resolveModelRef(
 	const value = raw.trim();
 	if (!value) return { ok: false, reason: "Model reference is empty" };
 	if (value === SESSION_DEFAULT) return { ok: true, canonicalRef: SESSION_DEFAULT };
-	if (value.includes("/")) {
-		const [provider, ...rest] = value.split("/");
-		const id = rest.join("/");
-		const match = models.find((model) => model.provider === provider && model.id === id);
-		if (!match) return { ok: false, reason: `Model not found: ${value}` };
-		return { ok: true, canonicalRef: `${match.provider}/${match.id}` };
-	}
-
-	const matches = models.filter((model) => model.id === value);
-	if (matches.length === 0) return { ok: false, reason: `No model with id '${value}' found` };
-	if (matches.length > 1) {
-		return {
-			ok: false,
-			reason: `Model id '${value}' is ambiguous. Use provider/id. Matches: ${matches
-				.slice(0, 6)
-				.map((model) => `${model.provider}/${model.id}`)
-				.join(", ")}`,
-		};
-	}
-	const match = matches[0];
-	return { ok: true, canonicalRef: `${match.provider}/${match.id}` };
+	const result = findConfiguredModel(models, value);
+	return result.ok ? { ok: true, canonicalRef: modelToRef(result.model) } : result;
 }
 
 export async function getModelSelectionOptions(ctx: ExtensionContext | ExtensionCommandContext): Promise<string[]> {

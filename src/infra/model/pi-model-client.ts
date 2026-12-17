@@ -20,6 +20,7 @@ import {
 import { renderForcedSeederFinalPrompt, renderSeederSystemPrompt, renderSeederUserPrompt } from "../../prompts/seeder-template.js";
 import { renderSuggestionPrompt } from "../../prompts/suggestion-template.js";
 import { renderTranscriptSteeringPrompt } from "../../prompts/transcript-steering-template.js";
+import { findConfiguredModel } from "./model-ref.js";
 
 const execFileAsync = promisify(execFile);
 const IGNORED_DIRS = new Set([".git", "node_modules", ".pi", "dist", "build", "coverage"]);
@@ -562,7 +563,17 @@ export class PiModelClient implements ModelClient {
 			throw new Error("No active model available for suggester");
 		}
 
-		const model = this.resolveModelForCall(ctx.model, settings?.modelRef, ctx.modelRegistry.getAll());
+		let model = ctx.model;
+		const configuredModelRef = settings?.modelRef?.trim();
+		if (configuredModelRef) {
+			const result = findConfiguredModel(ctx.modelRegistry.getAll(), configuredModelRef);
+			if (!result.ok) {
+				if (!options?.allowEmptyText) throw new Error(`Cannot generate seed. ${result.reason}`);
+				this.warnUnavailableModelOnce(ctx, configuredModelRef, result.reason);
+				return { text: "" };
+			}
+			model = result.model;
+		}
 		const { apiKey, headers } = await this.resolveRequestAuth(model, ctx.modelRegistry);
 		const messages = typeof messagesOrPrompt === "string"
 			? [{ role: "user", content: [{ type: "text", text: messagesOrPrompt }], timestamp: Date.now() } satisfies UserMessage]
@@ -712,24 +723,15 @@ export class PiModelClient implements ModelClient {
 		};
 	}
 
-	private resolveModelForCall(currentModel: Model<any>, modelRef: string | undefined, allModels: Model<any>[]): Model<any> {
-		const normalized = (modelRef ?? "").trim();
-		if (!normalized) return currentModel;
-		if (normalized.includes("/")) {
-			const [provider, ...rest] = normalized.split("/");
-			const id = rest.join("/");
-			const exact = allModels.find((entry) => entry.provider === provider && entry.id === id);
-			if (exact) return exact;
-			throw new Error(`Configured suggester model not found: ${normalized}`);
+	private warnUnavailableModelOnce(ctx: ExtensionContext, configuredModelRef: string, reason: string): void {
+		const key = `model:${configuredModelRef}`;
+		if (this.warnedCompatibilityKeys.has(key)) return;
+		this.warnedCompatibilityKeys.add(key);
+
+		this.logger?.warn("suggestion.model.unavailable", { configuredModelRef, reason });
+		if (ctx.hasUI) {
+			ctx.ui.notify(`Prompt suggestion skipped. ${reason}. Choose a model with /suggester model suggester`, "warning");
 		}
-		const candidates = allModels.filter((entry) => entry.id === normalized);
-		if (candidates.length === 1) return candidates[0];
-		if (candidates.length > 1) {
-			throw new Error(
-				`Configured suggester model '${normalized}' is ambiguous. Use provider/id, e.g. ${candidates[0].provider}/${candidates[0].id}`,
-			);
-		}
-		throw new Error(`Configured suggester model not found: ${normalized}`);
 	}
 
 	private async executeSeederTool(tool: SeederToolName, args: Record<string, unknown>): Promise<string> {

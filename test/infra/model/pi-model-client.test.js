@@ -203,6 +203,58 @@ test("PiModelClient uses claude-bridge global shim when local provider registry 
 	assert.equal(result.usage?.totalTokens, 5);
 });
 
+test("PiModelClient warns once for a missing model, skips auth, and retries lookup on later turns", async (t) => {
+	const provider = registerTestProvider({ content: [{ type: "text", text: "Recovered" }] });
+	t.after(() => provider.unregister());
+	const notifications = [];
+	const ctx = createRuntimeWithModel(provider.model, {
+		hasUI: true,
+		notify: (message, level) => notifications.push({ message, level }),
+	}).getContext();
+	const models = [{ ...provider.model, provider: "other" }];
+	ctx.modelRegistry.getAll = () => models;
+	const auth = t.mock.method(ctx.modelRegistry, "getApiKeyAndHeaders");
+	const client = new PiModelClient({ getContext: () => ctx });
+	const suggest = () => client.generateSuggestion(createSuggestionContext(), { modelRef: "test/model-1" });
+
+	assert.equal((await suggest()).text, "");
+	assert.equal((await suggest()).usage, undefined);
+	assert.equal(auth.mock.callCount(), 0);
+	assert.equal(notifications.length, 1);
+	assert.equal(notifications[0].level, "warning");
+	assert.match(notifications[0].message, /test\/model-1/);
+	assert.match(notifications[0].message, /\/suggester model suggester/);
+
+	models.push(provider.model);
+	assert.equal((await suggest()).text, "Recovered");
+	assert.equal(auth.mock.callCount(), 1);
+});
+
+test("PiModelClient skips missing and ambiguous bare IDs without a UI but still logs each problem once", async () => {
+	const ctx = createRuntimeWithModel(model).getContext();
+	ctx.modelRegistry.getAll = () => [model, { ...model, provider: "other" }];
+	ctx.ui.notify = () => assert.fail("headless context");
+	const warnings = [];
+	const client = new PiModelClient({ getContext: () => ctx }, {
+		warn: (event, details) => warnings.push({ event, details }),
+	});
+	for (const modelRef of ["removed", "removed", model.id]) {
+		const result = await client.generateSuggestion(createSuggestionContext(), { modelRef });
+		assert.equal(result.text, "");
+	}
+	assert.deepEqual(warnings.map(({ details }) => details.configuredModelRef), ["removed", model.id]);
+	assert.match(warnings[1].details.reason, /ambiguous/);
+});
+
+test("PiModelClient still fails explicitly for a missing seeder model", async () => {
+	const client = new PiModelClient(createRuntimeWithModel(model));
+	await assert.rejects(client.generateSeed({
+		reseedTrigger: { reason: "manual", changedFiles: [] },
+		previousSeed: null,
+		settings: { modelRef: "test/removed" },
+	}), /test\/removed/);
+});
+
 test("PiModelClient degrades unsupported providers to empty suggestions and warns once", async () => {
 	const unsupportedModel = {
 		api: "custom-bridge",
