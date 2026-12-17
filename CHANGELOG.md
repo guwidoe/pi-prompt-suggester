@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## 0.3.12 - 2026-12-17
+
 ### Fixed
 - Replaced repeated stack traces for missing or ambiguous suggestion models with a single warning that explains how to choose another model.
 
